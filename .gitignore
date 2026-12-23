@@ -39,3 +39,12 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# ide
+.vscode/
+.idea/
+.cursor/
+
+# Local Expo module build outputs
+modules/**/build/
+modules/**/.gradle/

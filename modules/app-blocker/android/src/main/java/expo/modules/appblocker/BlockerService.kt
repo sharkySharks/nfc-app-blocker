@@ -42,8 +42,10 @@ class BlockerService : Service() {
     
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val packages = intent?.getStringArrayListExtra(EXTRA_BLOCKED_PACKAGES)
-        if (packages != null) {
-            blockedPackages = packages.toSet()
+        blockedPackages = if (packages != null) {
+            packages.toSet()
+        } else {
+            BlockerPrefs.getBlockedPackages(this)
         }
         
         Log.d("AppBlocker", "BlockerService active for: $blockedPackages")
@@ -62,6 +64,11 @@ class BlockerService : Service() {
     override fun onBind(intent:Intent?): IBinder? = null
     
     private fun checkForegroundApp() {
+        if (!BlockerPrefs.hasActiveSession(this)) {
+            stopSelf()
+            return
+        }
+        
         val detected = getForegroundPackageName(this)
         if (detected != null) {
             lastKnownForegroundApp = detected

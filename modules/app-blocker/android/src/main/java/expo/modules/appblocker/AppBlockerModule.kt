@@ -23,11 +23,10 @@ class AppBlockerModule : Module() {
 
     Events("onLockStateChange", "onNfcTagScanned")
 
-    AsyncFunction("startBlocking") { packageNames: List<String>, durationMs: Int ->
-      blockedPackages = packageNames
-      duration = durationMs
-      isLocked = true
+    AsyncFunction("startBlocking") { packageNames: List<String>, durationMs: Double? ->
       Log.d("AppBlocker", "Blocking started, duration: $durationMs, for: $packageNames")
+      
+      BlockerPrefs.saveSession(context, packageNames, durationMs?.toLong())
         
       val serviceIntent = Intent(context, BlockerService::class.java).apply {
         putStringArrayListExtra(BlockerService.EXTRA_BLOCKED_PACKAGES, ArrayList(packageNames))
@@ -40,9 +39,9 @@ class AppBlockerModule : Module() {
     }
     
     AsyncFunction("stopBlocking") {
-      blockedPackages = emptyList()
-      isLocked = false
       Log.d("AppBlocker", "Blocking stopped")
+      
+      BlockerPrefs.clearSession(context)
       
       val serviceIntent = Intent(context, BlockerService::class.java)
       context.stopService(serviceIntent)
@@ -80,6 +79,47 @@ class AppBlockerModule : Module() {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
       context.startActivity(intent)
+    }
+    
+    AsyncFunction("getLockStatus") {
+      val active = BlockerPrefs.hasActiveSession(context)
+      if (!active) {
+        context.stopService(Intent(context, BlockerService::class.java))
+      }
+      
+      return@AsyncFunction mapOf(
+        "isLocked" to active,
+        "blockedPackages" to if (active) BlockerPrefs.getBlockedPackages(context).toList() else emptyList<String>(),
+        "endTimeWallClockMs" to if (active) BlockerPrefs.getEndWallMs(context) else null
+      )
+    }
+    
+    AsyncFunction("getInstalledApps") {
+      val pm = context.packageManager
+      val intent = Intent(Intent.ACTION_MAIN, null).apply {
+        addCategory(Intent.CATEGORY_LAUNCHER)
+      }
+      val resolveInfos = pm.queryIntentActivities(intent, 0)
+      Log.d("AppBlocker", "Total launchable apps found: ${resolveInfos.size}")
+      val summary = resolveInfos.joinToString("\n") { info ->
+        "${info.loadLabel(pm)} -> ${info.activityInfo?.packageName}"
+      }
+      Log.d("AppBlocker", "Apps:\n$summary")
+      
+      val apps = resolveInfos
+        .mapNotNull { info ->
+          val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+          if (pkg == context.packageName) return@mapNotNull null
+          
+          mapOf(
+            "label" to info.loadLabel(pm).toString(),
+            "packageName" to pkg
+          )
+        }
+        .distinctBy { it["packageName"] }
+        .sortedBy { it["label"]?.lowercase() }
+      
+      return@AsyncFunction apps
     }
   }
 }

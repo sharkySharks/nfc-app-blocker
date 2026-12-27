@@ -1,11 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { AppState, Pressable, StyleSheet, Text, View, PermissionsAndroid, Platform } from 'react-native';
+import { AppState, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { MultiSelect } from 'react-native-element-dropdown';
 import AppBlocker from './modules/app-blocker/src/AppBlockerModule';
+import { InstalledApp } from './modules/app-blocker/src/AppBlocker.types';
 
 export default function App() {
   const [isLocked, setIsLocked] = useState(false);
   const [hasUsageAccess, setHasUsageAccess] = useState(false);
   const [hasOverlay, setHasOverlay] = useState(false);
+  const [installedApps, setInstalledApps] = useState<InstalledApp[]>([]);
+  const [selectedPackages, setSelectedPackages] = useState<string[]>([]);
 
   const checkPermissions = async () => {
     const usage = await AppBlocker.hasUsageStatsPermission();
@@ -16,6 +20,10 @@ export default function App() {
 
   useEffect(() => {
     checkPermissions();
+
+    AppBlocker.getInstalledApps()
+      .then(setInstalledApps)
+      .catch((err) => console.error('Failed to load installed apps:', err));
     
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
@@ -36,14 +44,12 @@ export default function App() {
   const handleToggleLock = async () => {
     try {
       if (!isLocked) {
+        if (selectedPackages.length === 0) return;
+
         if (Platform.OS === 'android' && Platform.Version >= 33) {
           await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
         }
-        await AppBlocker.startBlocking([
-          'com.facebook.katana', 
-          'com.instagram.android',
-          'com.google.android.youtube'
-        ], 5000);
+        await AppBlocker.startBlocking(selectedPackages, 5000);
       } else {
         await AppBlocker.stopBlocking();
       }
@@ -58,6 +64,7 @@ export default function App() {
 
       {/* Permission Check & Setup Controls */}
       <View style={styles.permissionsBox}>
+        <Text style={styles.permText}>Permissions</Text>
         <Text style={styles.permText}>
           Usage Access: {hasUsageAccess ? 'GRANTED' : 'MISSING'}
         </Text>
@@ -73,7 +80,27 @@ export default function App() {
           <Text style={styles.buttonText}>{hasOverlay ? 'Ungrant' : 'Grant'} Overlay Permission</Text>
         </Pressable>
       </View>
-
+      
+      {/* Multi-Select App Picker (disabled while locked) */}
+      <View style={styles.dropdownWrapper}>
+        <MultiSelect
+          style={styles.dropdown}
+          placeholderStyle={styles.placeholderStyle}
+          selectedTextStyle={styles.selectedTextStyle}
+          inputSearchStyle={styles.inputSearchStyle}
+          data={installedApps}
+          labelField="label"
+          valueField="packageName"
+          placeholder="Select apps to block"
+          searchPlaceholder="Search apps..."
+          search
+          disable={isLocked}
+          value={selectedPackages}
+          onChange={(items) => setSelectedPackages(items)}
+          selectedStyle={styles.selectedChip}
+        />
+      </View>
+      
       <Text style={styles.status}>
         {isLocked ? 'Status: LOCKED' : 'Status: UNLOCKED'}
       </Text>
@@ -84,7 +111,8 @@ export default function App() {
           {isLocked ? 'UNLOCK APPS' : 'LOCK APPS'}
         </Text>
       </Pressable>  
-      )}    
+      )}
+
     </View>
   );
 }
@@ -96,9 +124,16 @@ const styles = StyleSheet.create({
   permissionsBox: { width: '100%', padding: 16, backgroundColor: '#fff', borderRadius: 10, gap: 10, alignItems: 'center' },
   permText: { fontSize: 16, fontWeight: '600', color: '#333' },
   permButton: { backgroundColor: '#0277bd', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 8 },
+  dropdownWrapper: { width: '100%' },
+  dropdown: { backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: '#ddd' },
+  placeholderStyle: { fontSize: 16, color: '#888' },
+  selectedTextStyle: { fontSize: 13, color: '#111' },
+  inputSearchStyle: { height: 40, fontSize: 15, borderRadius: 8 },
+  selectedChip: { borderRadius: 8, backgroundColor: '#e0e0e0' },
   status: { fontSize: 28, fontWeight: '800', color: '#d9534f' },
   button: { paddingHorizontal: 28, paddingVertical: 16, borderRadius: 10 },
   lockButton: { backgroundColor: '#111' },
   unlockButton: { backgroundColor: '#2e7d32' },
+  buttonDisabled: { opacity: 0.4 },
   buttonText: { color: '#fff', fontSize: 15, fontWeight: '600' },
 });

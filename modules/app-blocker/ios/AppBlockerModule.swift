@@ -9,10 +9,11 @@ public class AppBlockerModule: Module {
 
     Events("onLockStateChange", "onNfcTagScanned")
 
-    AsyncFunction("startBlocking") { (packageNames: [String]) -> Bool in
+    AsyncFunction("startBlocking") { (packageNames: [String], durationMs: Int) -> Bool in
       self.blockedPackages = packageNames
+      print("Duration: \(durationMs)")
       self.isLocked = true
-      print("AppBlocker: Blocking started for \(packageNames)")
+      print("AppBlocker: Blocking started, duration: \(durationMs), for: \(packageNames)")
       
       self.sendEvent("onLockStateChange", [
         "isLocked": true

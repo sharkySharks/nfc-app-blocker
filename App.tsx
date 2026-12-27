@@ -1,21 +1,49 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, View, PermissionsAndroid, Platform } from 'react-native';
 import AppBlocker from './modules/app-blocker/src/AppBlockerModule';
 
 export default function App() {
   const [isLocked, setIsLocked] = useState(false);
-  
+  const [hasUsageAccess, setHasUsageAccess] = useState(false);
+  const [hasOverlay, setHasOverlay] = useState(false);
+
+  const checkPermissions = async () => {
+    const usage = await AppBlocker.hasUsageStatsPermission();
+    const overlay = await AppBlocker.hasOverlayPermission();
+    setHasUsageAccess(usage);
+    setHasOverlay(overlay);
+  };
 
   useEffect(() => {
-    const subscription = AppBlocker.addListener('onLockStateChange', (event) => {
+    checkPermissions();
+    
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        checkPermissions();
+      }
+    });
+    
+    const lockSub = AppBlocker.addListener('onLockStateChange', (event) => {
       setIsLocked(event.isLocked);
     });
-    return () => subscription.remove();
+
+    return () => {
+      appStateSub.remove();
+      lockSub.remove();
+    };
   }, []);
+
   const handleToggleLock = async () => {
     try {
       if (!isLocked) {
-        await AppBlocker.startBlocking(['com.facebook.katana', 'com.instagram.android']);
+        if (Platform.OS === 'android' && Platform.Version >= 33) {
+          await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+        }
+        await AppBlocker.startBlocking([
+          'com.facebook.katana', 
+          'com.instagram.android',
+          'com.google.android.youtube'
+        ], 5000);
       } else {
         await AppBlocker.stopBlocking();
       }
@@ -27,55 +55,50 @@ export default function App() {
   return (
     <View style={[styles.container, isLocked && styles.containerLocked]}>
       <Text style={styles.title}>App Blocker</Text>
+
+      {/* Permission Check & Setup Controls */}
+      <View style={styles.permissionsBox}>
+        <Text style={styles.permText}>
+          Usage Access: {hasUsageAccess ? 'GRANTED' : 'MISSING'}
+        </Text>
+        
+        <Pressable style={styles.permButton} onPress={() => AppBlocker.openUsageStatsSettings()}>
+          <Text style={styles.buttonText}> {hasUsageAccess ? 'Ungrant' : 'Grant'} Usage Access</Text>
+        </Pressable>
+
+        <Text style={styles.permText}>
+          Display Over Apps: {hasOverlay ? 'GRANTED' : 'MISSING'}
+        </Text>
+        <Pressable style={styles.permButton} onPress={() => AppBlocker.openOverlaySettings()}>
+          <Text style={styles.buttonText}>{hasOverlay ? 'Ungrant' : 'Grant'} Overlay Permission</Text>
+        </Pressable>
+      </View>
+
       <Text style={styles.status}>
         {isLocked ? 'Status: LOCKED' : 'Status: UNLOCKED'}
       </Text>
+      {/* Always allow locking from the UI; only allow button-unlocking in dev builds */}
+      {(!isLocked || __DEV__) && (
       <Pressable style={[styles.button, isLocked ? styles.unlockButton : styles.lockButton]} onPress={handleToggleLock}>
         <Text style={styles.buttonText}>
           {isLocked ? 'UNLOCK APPS' : 'LOCK APPS'}
         </Text>
-      </Pressable>
+      </Pressable>  
+      )}    
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#f5f5f5',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-    gap: 16,
-  },
-  containerLocked: {
-    backgroundColor: '#1a1a1a',
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#888',
-  },
-  status: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#d9534f',
-  },
-  button: {
-    paddingHorizontal: 28,
-    paddingVertical: 16,
-    borderRadius: 10,
-    marginTop: 12,
-  },
-  lockButton: {
-    backgroundColor: '#111',
-  },
-  unlockButton: {
-    backgroundColor: '#2e7d32',
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
+  container: { flex: 1, backgroundColor: '#f5f5f5', alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 },
+  containerLocked: { backgroundColor: '#1a1a1a' },
+  title: { fontSize: 24, fontWeight: '700', color: '#888' },
+  permissionsBox: { width: '100%', padding: 16, backgroundColor: '#fff', borderRadius: 10, gap: 10, alignItems: 'center' },
+  permText: { fontSize: 16, fontWeight: '600', color: '#333' },
+  permButton: { backgroundColor: '#0277bd', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 8 },
+  status: { fontSize: 28, fontWeight: '800', color: '#d9534f' },
+  button: { paddingHorizontal: 28, paddingVertical: 16, borderRadius: 10 },
+  lockButton: { backgroundColor: '#111' },
+  unlockButton: { backgroundColor: '#2e7d32' },
+  buttonText: { color: '#fff', fontSize: 15, fontWeight: '600' },
 });

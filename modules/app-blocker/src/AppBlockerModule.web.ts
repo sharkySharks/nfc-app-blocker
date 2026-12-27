@@ -12,6 +12,14 @@ class AppBlockerModule extends NativeModule<AppBlockerModuleEvents> {
     this.emit('onLockStateChange', { isLocked: false });
     return true;
   }
+  async hasUsageStatsPermission(): Promise<boolean> {
+    return true;
+  }
+  async openUsageStatsSettings(): Promise<void> {}
+  async hasOverlayPermission(): Promise<boolean> {
+    return true;
+  }
+  async openOverlaySettings(): Promise<void> {}
 }
 
 export default registerWebModule(AppBlockerModule, 'AppBlockerModule');

@@ -1,38 +1,68 @@
 import React, { useEffect, useState } from 'react';
-import { AppState, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  AppState,
+  Modal,
+  PermissionsAndroid,
+  Platform,
+  Pressable,
+  Text,
+  View,
+} from 'react-native';
 import { MultiSelect } from 'react-native-element-dropdown';
 import AppBlocker from './modules/app-blocker/src/AppBlockerModule';
 import { InstalledApp } from './modules/app-blocker/src/AppBlocker.types';
+import { useProfiles } from './src/hooks/useProfiles';
+import { DURATION_OPTIONS } from './src/types/profile';
+import { styles } from './src/styles/appStyles';
+
+const EMERGENCY_WAIT_SECONDS = 60;
 
 export default function App() {
+  const { profile, updateProfile, hydrateLockedPackages } = useProfiles();
+
   const [isLocked, setIsLocked] = useState(false);
+  const [endTimeMs, setEndTimeMs] = useState<number | null>(null);
+  const [remainingText, setRemainingText] = useState<string>('');
+
   const [hasUsageAccess, setHasUsageAccess] = useState(false);
   const [hasOverlay, setHasOverlay] = useState(false);
   const [installedApps, setInstalledApps] = useState<InstalledApp[]>([]);
-  const [selectedPackages, setSelectedPackages] = useState<string[]>([]);
 
-  const checkPermissions = async () => {
-    const usage = await AppBlocker.hasUsageStatsPermission();
-    const overlay = await AppBlocker.hasOverlayPermission();
+  const [showEmergencyModal, setShowEmergencyModal] = useState(false);
+  const [emergencySecondsLeft, setEmergencySecondsLeft] = useState(EMERGENCY_WAIT_SECONDS);
+
+  const syncNativeState = async () => {
+    const [usage, overlay, status] = await Promise.all([
+      AppBlocker.hasUsageStatsPermission(),
+      AppBlocker.hasOverlayPermission(),
+      AppBlocker.getLockStatus(),
+    ]);
     setHasUsageAccess(usage);
     setHasOverlay(overlay);
+    setIsLocked(status.isLocked);
+    setEndTimeMs(status.endTimeWallClockMs);
+
+    if (status.isLocked && status.blockedPackages.length > 0) {
+      hydrateLockedPackages(status.blockedPackages);
+    }
   };
 
   useEffect(() => {
-    checkPermissions();
-
     AppBlocker.getInstalledApps()
       .then(setInstalledApps)
       .catch((err) => console.error('Failed to load installed apps:', err));
-    
+
+    syncNativeState();
+
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        checkPermissions();
+        syncNativeState();
       }
     });
-    
+
     const lockSub = AppBlocker.addListener('onLockStateChange', (event) => {
       setIsLocked(event.isLocked);
+      if (!event.isLocked) setEndTimeMs(null);
     });
 
     return () => {
@@ -41,48 +71,115 @@ export default function App() {
     };
   }, []);
 
+  // 1-second countdown display when a timed session is active
+  useEffect(() => {
+    if (!isLocked || !endTimeMs) {
+      setRemainingText('');
+      return;
+    }
+
+    const updateCountdown = () => {
+      const diffMs = endTimeMs - Date.now();
+      if (diffMs <= 0) {
+        setRemainingText('00:00');
+        syncNativeState();
+        return;
+      }
+      const totalSeconds = Math.ceil(diffMs / 1000);
+      const mins = Math.floor(totalSeconds / 60);
+      const secs = totalSeconds % 60;
+      setRemainingText(`${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`);
+    };
+
+    updateCountdown();
+    const interval = setInterval(updateCountdown, 1000);
+    return () => clearInterval(interval);
+  }, [isLocked, endTimeMs]);
+
+  // 60-second friction countdown for the Emergency Hatch
+  useEffect(() => {
+    if (!showEmergencyModal) {
+      setEmergencySecondsLeft(EMERGENCY_WAIT_SECONDS);
+      return;
+    }
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') {
+        setEmergencySecondsLeft(EMERGENCY_WAIT_SECONDS);
+      }
+    });
+
+    const interval = setInterval(() => {
+      setEmergencySecondsLeft((prev) => {
+        if (prev <= 1) {
+          clearInterval(interval);
+          setShowEmergencyModal(false);
+          AppBlocker.stopBlocking();
+          return EMERGENCY_WAIT_SECONDS;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => {
+      appStateSub.remove();
+      clearInterval(interval);
+    };
+  }, [showEmergencyModal]);
+
   const handleToggleLock = async () => {
     try {
       if (!isLocked) {
-        if (selectedPackages.length === 0) return;
+        if (profile.blockedPackages.length === 0) return;
 
         if (Platform.OS === 'android' && Platform.Version >= 33) {
-          await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+          await PermissionsAndroid.request(
+            PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
+          );
         }
-        await AppBlocker.startBlocking(selectedPackages, 5000);
+
+        const durationMs =
+          profile.durationMinutes !== null
+            ? profile.durationMinutes * 60 * 1000
+            : null;
+
+        await AppBlocker.startBlocking(profile.blockedPackages, durationMs);
+        await syncNativeState();
       } else {
         await AppBlocker.stopBlocking();
       }
-    } catch (error) { 
+    } catch (error) {
       console.error('Failed to toggle blocker:', error);
     }
   };
 
   return (
     <View style={[styles.container, isLocked && styles.containerLocked]}>
-      <Text style={styles.title}>App Blocker</Text>
+      <Text style={styles.title}>Profile: {profile.name}</Text>
 
-      {/* Permission Check & Setup Controls */}
-      <View style={styles.permissionsBox}>
-        <Text style={styles.permText}>Permissions</Text>
-        <Text style={styles.permText}>
-          Usage Access: {hasUsageAccess ? 'GRANTED' : 'MISSING'}
-        </Text>
-        
-        <Pressable style={styles.permButton} onPress={() => AppBlocker.openUsageStatsSettings()}>
-          <Text style={styles.buttonText}> {hasUsageAccess ? 'Ungrant' : 'Grant'} Usage Access</Text>
-        </Pressable>
+      {(!hasUsageAccess || !hasOverlay) && (
+        <View style={styles.permissionsBox}>
+          {!hasUsageAccess && (
+            <Pressable
+              style={styles.permButton}
+              onPress={() => AppBlocker.openUsageStatsSettings()}
+            >
+              <Text style={styles.buttonText}>Grant Usage Access</Text>
+            </Pressable>
+          )}
+          {!hasOverlay && (
+            <Pressable
+              style={styles.permButton}
+              onPress={() => AppBlocker.openOverlaySettings()}
+            >
+              <Text style={styles.buttonText}>Grant Overlay Permission</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
 
-        <Text style={styles.permText}>
-          Display Over Apps: {hasOverlay ? 'GRANTED' : 'MISSING'}
-        </Text>
-        <Pressable style={styles.permButton} onPress={() => AppBlocker.openOverlaySettings()}>
-          <Text style={styles.buttonText}>{hasOverlay ? 'Ungrant' : 'Grant'} Overlay Permission</Text>
-        </Pressable>
-      </View>
-      
-      {/* Multi-Select App Picker (disabled while locked) */}
-      <View style={styles.dropdownWrapper}>
+      {/* Multi-Select App Picker */}
+      <View style={styles.section}>
         <MultiSelect
           style={styles.dropdown}
           placeholderStyle={styles.placeholderStyle}
@@ -95,45 +192,96 @@ export default function App() {
           searchPlaceholder="Search apps..."
           search
           disable={isLocked}
-          value={selectedPackages}
-          onChange={(items) => setSelectedPackages(items)}
+          value={profile.blockedPackages}
+          onChange={(items) => updateProfile({ blockedPackages: items })}
           selectedStyle={styles.selectedChip}
         />
       </View>
-      
+
+      {/* Duration Pills */}
+      <View style={styles.durationRow}>
+        {DURATION_OPTIONS.map((opt) => {
+          const active = profile.durationMinutes === opt.minutes;
+          return (
+            <Pressable
+              key={opt.label}
+              disabled={isLocked}
+              onPress={() => updateProfile({ durationMinutes: opt.minutes })}
+              style={[
+                styles.pill,
+                active && styles.pillActive,
+                isLocked && styles.buttonDisabled,
+              ]}
+            >
+              <Text style={[styles.pillText, active && styles.pillTextActive]}>
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       <Text style={styles.status}>
         {isLocked ? 'Status: LOCKED' : 'Status: UNLOCKED'}
       </Text>
-      {/* Always allow locking from the UI; only allow button-unlocking in dev builds */}
-      {(!isLocked || __DEV__) && (
-      <Pressable style={[styles.button, isLocked ? styles.unlockButton : styles.lockButton]} onPress={handleToggleLock}>
-        <Text style={styles.buttonText}>
-          {isLocked ? 'UNLOCK APPS' : 'LOCK APPS'}
+
+      {isLocked && (
+        <Text style={styles.timerText}>
+          {endTimeMs ? `Time Remaining: ${remainingText}` : 'Locked until NFC scan'}
         </Text>
-      </Pressable>  
       )}
 
+      {/* Primary Action: Lock button (or instant unlock while in __DEV__ mode) */}
+      {(!isLocked || __DEV__) && (
+        <Pressable
+          style={[
+            styles.button,
+            isLocked ? styles.unlockButton : styles.lockButton,
+            !isLocked && profile.blockedPackages.length === 0 && styles.buttonDisabled,
+          ]}
+          disabled={!isLocked && profile.blockedPackages.length === 0}
+          onPress={handleToggleLock}
+        >
+          <Text style={styles.buttonText}>
+            {isLocked ? 'DEV: Instant Unlock' : `LOCK APPS (${profile.blockedPackages.length})`}
+          </Text>
+        </Pressable>
+      )}
+
+      {/* Production Emergency Hatch: Always available when locked */}
+      {isLocked && (
+        <Pressable
+          style={styles.emergencyButton}
+          onPress={() => setShowEmergencyModal(true)}
+        >
+          <Text style={styles.emergencyText}>Emergency Unlock</Text>
+        </Pressable>
+      )}
+
+      {/* 60-Second Friction Modal */}
+      <Modal
+        visible={showEmergencyModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowEmergencyModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Emergency Unlock</Text>
+            <Text style={styles.modalBody}>
+              Stay on this screen until the timer finishes. Leaving or canceling resets the clock.
+            </Text>
+            <Text style={styles.modalCountdown}>{emergencySecondsLeft}s</Text>
+
+            <Pressable
+              style={styles.cancelButton}
+              onPress={() => setShowEmergencyModal(false)}
+            >
+              <Text style={styles.cancelButtonText}>Never Mind, Stay Locked</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f5', alignItems: 'center', justifyContent: 'center', padding: 24, gap: 16 },
-  containerLocked: { backgroundColor: '#1a1a1a' },
-  title: { fontSize: 24, fontWeight: '700', color: '#888' },
-  permissionsBox: { width: '100%', padding: 16, backgroundColor: '#fff', borderRadius: 10, gap: 10, alignItems: 'center' },
-  permText: { fontSize: 16, fontWeight: '600', color: '#333' },
-  permButton: { backgroundColor: '#0277bd', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 8 },
-  dropdownWrapper: { width: '100%' },
-  dropdown: { backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: '#ddd' },
-  placeholderStyle: { fontSize: 16, color: '#888' },
-  selectedTextStyle: { fontSize: 13, color: '#111' },
-  inputSearchStyle: { height: 40, fontSize: 15, borderRadius: 8 },
-  selectedChip: { borderRadius: 8, backgroundColor: '#e0e0e0' },
-  status: { fontSize: 28, fontWeight: '800', color: '#d9534f' },
-  button: { paddingHorizontal: 28, paddingVertical: 16, borderRadius: 10 },
-  lockButton: { backgroundColor: '#111' },
-  unlockButton: { backgroundColor: '#2e7d32' },
-  buttonDisabled: { opacity: 0.4 },
-  buttonText: { color: '#fff', fontSize: 15, fontWeight: '600' },
-});

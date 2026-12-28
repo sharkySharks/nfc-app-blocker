@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "brick-blocker",
-    "slug": "brick-blocker",
+    "name": "App Blocker",
+    "slug": "app-blocker",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.anonymous.brickblocker"
+      "bundleIdentifier": "com.anonymous.appblocker"
     },
     "android": {
       "adaptiveIcon": {
@@ -18,7 +18,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.brickblocker"
+      "package": "com.anonymous.appblocker"
     },
     "web": {
       "favicon": "./assets/favicon.png"

@@ -1,5 +1,5 @@
 {
-  "name": "brick-blocker",
+  "name": "app-blocker",
   "version": "1.0.0",
   "main": "index.ts",
   "dependencies": {

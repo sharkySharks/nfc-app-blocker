@@ -164,4 +164,68 @@ export const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
   },
+    profileBar: {
+    width: '100%',
+    alignItems: 'center',
+    gap: 8,
+  },
+  profileScroll: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 4,
+  },
+  profileChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#e0e0e0',
+  },
+  profileChipActive: {
+    backgroundColor: '#0277bd',
+  },
+  profileChipText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#333',
+  },
+  profileChipTextActive: {
+    color: '#fff',
+  },
+  addProfileChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#0277bd',
+    borderStyle: 'dashed',
+  },
+  addProfileText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#0277bd',
+  },
+  deleteProfileText: {
+    fontSize: 13,
+    color: '#d9534f',
+    textDecorationLine: 'underline',
+  },
+  textInput: {
+    width: '100%',
+    backgroundColor: '#333',
+    color: '#fff',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+  },
+  modalRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  saveButton: {
+    backgroundColor: '#0277bd',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 10,
+  },
 });

@@ -5,7 +5,9 @@ import {
   PermissionsAndroid,
   Platform,
   Pressable,
+  ScrollView,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { MultiSelect } from 'react-native-element-dropdown';
@@ -18,12 +20,23 @@ import { styles } from './src/styles/appStyles';
 const EMERGENCY_WAIT_SECONDS = 60;
 
 export default function App() {
-  const { profile, updateProfile, hydrateLockedPackages } = useProfiles();
+  const { 
+    profiles, 
+    activeProfile,
+    selectProfile, 
+    updateActiveProfile, 
+    createProfile,
+    deleteActiveProfile,
+    hydrateLockedPackages 
+  } = useProfiles();
+  
+  const [showNewProfileModal, setShowNewProfileModal] = useState(false);
+  const [newProfileName, setNewProfileName] = useState('');
 
   const [isLocked, setIsLocked] = useState(false);
   const [endTimeMs, setEndTimeMs] = useState<number | null>(null);
   const [remainingText, setRemainingText] = useState<string>('');
-
+  
   const [hasUsageAccess, setHasUsageAccess] = useState(false);
   const [hasOverlay, setHasOverlay] = useState(false);
   const [installedApps, setInstalledApps] = useState<InstalledApp[]>([]);
@@ -130,7 +143,7 @@ export default function App() {
   const handleToggleLock = async () => {
     try {
       if (!isLocked) {
-        if (profile.blockedPackages.length === 0) return;
+        if (activeProfile.blockedPackages.length === 0) return;
 
         if (Platform.OS === 'android' && Platform.Version >= 33) {
           await PermissionsAndroid.request(
@@ -139,11 +152,11 @@ export default function App() {
         }
 
         const durationMs =
-          profile.durationMinutes !== null
-            ? profile.durationMinutes * 60 * 1000
+          activeProfile.durationMinutes !== null
+            ? activeProfile.durationMinutes * 60 * 1000
             : null;
 
-        await AppBlocker.startBlocking(profile.blockedPackages, durationMs);
+        await AppBlocker.startBlocking(activeProfile.blockedPackages, durationMs);
         await syncNativeState();
       } else {
         await AppBlocker.stopBlocking();
@@ -155,7 +168,97 @@ export default function App() {
 
   return (
     <View style={[styles.container, isLocked && styles.containerLocked]}>
-      <Text style={styles.title}>Profile: {profile.name}</Text>
+      {/* Profile Selector Bar */}
+      <View style={styles.profileBar}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.profileScroll}
+        >
+          {profiles.map((p) => {
+            const selected = p.id === activeProfile.id;
+            return (
+              <Pressable
+                key={p.id}
+                disabled={isLocked}
+                onPress={() => selectProfile(p.id)}
+                style={[
+                  styles.profileChip,
+                  selected && styles.profileChipActive,
+                  isLocked && styles.buttonDisabled,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.profileChipText,
+                    selected && styles.profileChipTextActive,
+                  ]}
+                >
+                  {p.name}
+                </Text>
+              </Pressable>
+            );
+          })}
+
+          {!isLocked && (
+            <Pressable
+              style={styles.addProfileChip}
+              onPress={() => setShowNewProfileModal(true)}
+            >
+              <Text style={styles.addProfileText}>+ New Profile</Text>
+            </Pressable>
+          )}
+        </ScrollView>
+
+        {!isLocked && activeProfile.id !== 'default' && (
+          <Pressable onPress={deleteActiveProfile}>
+            <Text style={styles.deleteProfileText}>Delete "{activeProfile.name}"</Text>
+          </Pressable>
+        )}
+      </View>
+
+      {/* New Profile Modal */}
+      <Modal
+        visible={showNewProfileModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowNewProfileModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>New Profile</Text>
+            <TextInput
+              style={styles.textInput}
+              placeholder="e.g., Work, Sleep, Study"
+              placeholderTextColor="#777"
+              value={newProfileName}
+              onChangeText={setNewProfileName}
+              autoFocus
+            />
+            <View style={styles.modalRow}>
+              <Pressable
+                style={styles.cancelButton}
+                onPress={() => {
+                  setNewProfileName('');
+                  setShowNewProfileModal(false);
+                }}
+              >
+                <Text style={styles.cancelButtonText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                style={styles.saveButton}
+                onPress={() => {
+                  createProfile(newProfileName);
+                  setNewProfileName('');
+                  setShowNewProfileModal(false);
+                }}
+              >
+                <Text style={styles.buttonText}>Create</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {(!hasUsageAccess || !hasOverlay) && (
         <View style={styles.permissionsBox}>
@@ -192,8 +295,8 @@ export default function App() {
           searchPlaceholder="Search apps..."
           search
           disable={isLocked}
-          value={profile.blockedPackages}
-          onChange={(items) => updateProfile({ blockedPackages: items })}
+          value={activeProfile.blockedPackages}
+          onChange={(items) => updateActiveProfile({ blockedPackages: items })}
           selectedStyle={styles.selectedChip}
         />
       </View>
@@ -201,12 +304,12 @@ export default function App() {
       {/* Duration Pills */}
       <View style={styles.durationRow}>
         {DURATION_OPTIONS.map((opt) => {
-          const active = profile.durationMinutes === opt.minutes;
+          const active = activeProfile.durationMinutes === opt.minutes;
           return (
             <Pressable
               key={opt.label}
               disabled={isLocked}
-              onPress={() => updateProfile({ durationMinutes: opt.minutes })}
+              onPress={() => updateActiveProfile({ durationMinutes: opt.minutes })}
               style={[
                 styles.pill,
                 active && styles.pillActive,
@@ -237,13 +340,13 @@ export default function App() {
           style={[
             styles.button,
             isLocked ? styles.unlockButton : styles.lockButton,
-            !isLocked && profile.blockedPackages.length === 0 && styles.buttonDisabled,
+            !isLocked && activeProfile.blockedPackages.length === 0 && styles.buttonDisabled,
           ]}
-          disabled={!isLocked && profile.blockedPackages.length === 0}
+          disabled={!isLocked && activeProfile.blockedPackages.length === 0}
           onPress={handleToggleLock}
         >
           <Text style={styles.buttonText}>
-            {isLocked ? 'DEV: Instant Unlock' : `LOCK APPS (${profile.blockedPackages.length})`}
+            {isLocked ? 'DEV: Instant Unlock' : `LOCK APPS (${activeProfile.blockedPackages.length})`}
           </Text>
         </Pressable>
       )}

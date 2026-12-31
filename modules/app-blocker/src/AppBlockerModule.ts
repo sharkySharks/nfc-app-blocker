@@ -11,6 +11,10 @@ declare class AppBlockerModule extends NativeModule<AppBlockerModuleEvents> {
   hasOverlayPermission(): Promise<boolean>;
   openOverlaySettings(): Promise<void>;
   getInstalledApps(): Promise<InstalledApp[]>;
+  isNfcAvailable(): boolean;
+  isNfcEnabled(): boolean;
+  startNfcScan(): boolean;
+  stopNfcScan(): boolean;
 }
 
 export default requireNativeModule<AppBlockerModule>('AppBlocker');

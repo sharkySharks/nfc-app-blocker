@@ -4,6 +4,8 @@ import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.nfc.NfcAdapter
+import android.nfc.Tag
 import android.os.Process
 import android.provider.Settings
 import android.util.Log
@@ -120,6 +122,44 @@ class AppBlockerModule : Module() {
         .sortedBy { it["label"]?.lowercase() }
       
       return@AsyncFunction apps
+    }
+    
+    Function("isNfcAvailable") {
+      val context = appContext.reactContext ?: return@Function false
+      NfcAdapter.getDefaultAdapter(context) != null
+    }
+    
+    Function("isNfcEnabled") {
+      val context = appContext.reactContext ?: return@Function false
+      NfcAdapter.getDefaultAdapter(context)?.isEnabled == true
+    }
+    
+    Function("startNfcScan") {
+      val activity = appContext.currentActivity ?: return@Function false
+      val adapter = NfcAdapter.getDefaultAdapter(activity) ?: return@Function false
+      
+      val flags = NfcAdapter.FLAG_READER_NFC_A or
+        NfcAdapter.FLAG_READER_NFC_B or
+        NfcAdapter.FLAG_READER_NFC_F or
+        NfcAdapter.FLAG_READER_NFC_V
+        
+        adapter.enableReaderMode(
+          activity, 
+          { tag: Tag ->
+            val hexId = tag.id.joinToString(":") { "%02X".format(it) }
+            sendEvent("onNfcTagScanned", mapOf("tagId" to hexId))
+          },
+          flags, 
+          null
+        )
+        true
+    }
+    
+    Function("stopNfcScan") {
+      val activity = appContext.currentActivity ?: return@Function false
+      val adapter = NfcAdapter.getDefaultAdapter(activity) ?: return@Function false
+      adapter.disableReaderMode(activity)
+      true 
     }
   }
 }

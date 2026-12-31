@@ -1,6 +1,6 @@
 # App Blocker
 
-App Blocker helps you stay focused by letting you choose distracting apps and block them during a focus session. Create profiles for different activities, then set a session length or keep apps blocked until you manually unlock them.
+App Blocker helps you stay focused by letting you choose distracting apps and block them during a focus session. Create profiles for different activities, set a session length, and link NFC tags to unlock.
 
 ## Run the app
 
@@ -38,14 +38,14 @@ This builds and installs the Android app and starts the Expo development server 
 ## Implemented features
 
 - Select installed Android apps to block during a focus session.
-- Create and manage focus profiles; profile settings are saved locally.
+- Create, switch between, and delete multiple focus profiles, each with its own blocked apps, session length, and linked NFC tags. Profiles are saved locally.
 - Choose a timed session or keep apps blocked until manually unlocked.
+- Scan NFC tags on Android to link them to profiles and unlock active sessions.
 - Use the 60-second Emergency Unlock when a session is active.
 
 ## Upcoming features
 
-- [ ] Implement NFC tag scanning to unlock focus sessions.
-- [ ] Add iOS app-blocking support.
+- [ ] Add iOS app-blocking and NFC support.
 - [ ] Improve the user interface.
 - [ ] Add stronger OS-level safeguards against ending focus sessions before the timer expires.
 - [ ] Add configurable friction to early unlocks while keeping emergency services and essential apps accessible.

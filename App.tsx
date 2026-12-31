@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Alert,
   AppState,
   Modal,
   PermissionsAndroid,
@@ -15,6 +16,7 @@ import AppBlocker from './modules/app-blocker/src/AppBlockerModule';
 import { InstalledApp } from './modules/app-blocker/src/AppBlocker.types';
 import { useProfiles } from './src/hooks/useProfiles';
 import { DURATION_OPTIONS } from './src/types/profile';
+import { useNfcScanner } from './src/hooks/useNfcScanner';
 import { styles } from './src/styles/appStyles';
 
 const EMERGENCY_WAIT_SECONDS = 60;
@@ -29,10 +31,12 @@ export default function App() {
     deleteActiveProfile,
     hydrateLockedPackages 
   } = useProfiles();
-  
+
+  const [isLinkingTag, setIsLinkingTag] = useState(false);
+
   const [showNewProfileModal, setShowNewProfileModal] = useState(false);
   const [newProfileName, setNewProfileName] = useState('');
-
+  
   const [isLocked, setIsLocked] = useState(false);
   const [endTimeMs, setEndTimeMs] = useState<number | null>(null);
   const [remainingText, setRemainingText] = useState<string>('');
@@ -40,7 +44,7 @@ export default function App() {
   const [hasUsageAccess, setHasUsageAccess] = useState(false);
   const [hasOverlay, setHasOverlay] = useState(false);
   const [installedApps, setInstalledApps] = useState<InstalledApp[]>([]);
-
+  
   const [showEmergencyModal, setShowEmergencyModal] = useState(false);
   const [emergencySecondsLeft, setEmergencySecondsLeft] = useState(EMERGENCY_WAIT_SECONDS);
 
@@ -165,6 +169,55 @@ export default function App() {
       console.error('Failed to toggle blocker:', error);
     }
   };
+
+  const handleTagScanned = async (tagId: string) => {
+    // Mode 1: Linking a physical NFC tag to the currently selected profile
+    if (isLinkingTag) {
+      setIsLinkingTag(false);
+      if (activeProfile.tagIds.includes(tagId)) {
+        Alert.alert('Already Linked', `Tag ${tagId} is already linked to "${activeProfile.name}"`);
+        return;
+      }
+      updateActiveProfile({ tagIds: [...activeProfile.tagIds, tagId] });
+      Alert.alert('NFC Tag Linked', `Tag ${tagId} is now linked to "${activeProfile.name}"`);
+      return;
+    }
+
+    // Mode 2: Currently LOCKED -> unlock if this tag belongs to ANY saved profile
+    if (isLocked) {
+      const matchingProfile = profiles.find((p) => p.tagIds.includes(tagId));
+      if (matchingProfile) {
+        await AppBlocker.stopBlocking();
+      } else {
+        Alert.alert('Unrecognized Tag', `Tag ${tagId} is not linked to any profile.`);
+      }
+      return;
+    }
+
+    //Mode 3: Currently UNLOCKED -> select and lock the matching profile
+    const targetProfile = profiles.find((p) => p.tagIds.includes(tagId));
+    if (!targetProfile) {
+      Alert.alert('Unlinked Tag', `Tag "Link NFC Tag" first to bind tag ${tagId} to a profile`);
+      return;
+    }
+    if (targetProfile.blockedPackages.length === 0) {
+      Alert.alert('No Apps Selected', `Profile "${targetProfile.name}" has no apps selected to block.`);
+      return;
+    }
+
+    selectProfile(targetProfile.id);
+
+    if (Platform.OS === 'android' && Platform.Version >= 33) {
+      await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+    }
+
+    const durationMs = targetProfile.durationMinutes !== null ? targetProfile.durationMinutes * 60 * 1000 : null;
+
+    await AppBlocker.startBlocking(targetProfile.blockedPackages, durationMs);
+    await syncNativeState();
+  };
+
+  const { nfcSupported, nfcEnabled } = useNfcScanner(!showNewProfileModal, handleTagScanned)
 
   return (
     <View style={[styles.container, isLocked && styles.containerLocked]}>
@@ -323,7 +376,46 @@ export default function App() {
           );
         })}
       </View>
+      
+      {/* NFC Tag Linking & Status */}
+      {nfcSupported && (
+        <View style={styles.nfcBox}>
+          {!nfcEnabled ? (
+            <Text style={styles.nfcWarning}>
+              NFC is turned off in Android Settings. Turn it on to scan tags.
+            </Text>
+          ) : (
+            <>
+              <Text style={styles.nfcInfo}>
+                Linked NFC Tags: {activeProfile.tagIds.length}
+              </Text>
 
+              {!isLocked && (
+                <View style={styles.nfcButtonRow}>
+                  <Pressable
+                    style={[styles.nfcButton, isLinkingTag && styles.nfcButtonActive]}
+                    onPress={() => setIsLinkingTag((prev) => !prev)}
+                  >
+                    <Text style={styles.buttonText}>
+                      {isLinkingTag ? 'Hold NFC Tag to Phone... (Cancel)' : 'Link NFC Tag'}
+                    </Text>
+                  </Pressable>
+
+                  {activeProfile.tagIds.length > 0 && (
+                    <Pressable
+                      style={styles.clearTagsButton}
+                      onPress={() => updateActiveProfile({ tagIds: [] })}
+                    >
+                      <Text style={styles.clearTagsText}>Clear</Text>
+                    </Pressable>
+                  )}
+                </View>
+              )}
+            </>
+          )}
+        </View>
+      )}
+      
       <Text style={styles.status}>
         {isLocked ? 'Status: LOCKED' : 'Status: UNLOCKED'}
       </Text>

@@ -228,4 +228,44 @@ export const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 10,
   },
+    nfcBox: {
+    width: '100%',
+    alignItems: 'center',
+    gap: 8,
+  },
+  nfcInfo: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#888',
+  },
+  nfcWarning: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#d9534f',
+    textAlign: 'center',
+  },
+  nfcButtonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  nfcButton: {
+    backgroundColor: '#455a64',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+  nfcButtonActive: {
+    backgroundColor: '#ef6c00',
+  },
+  clearTagsButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  clearTagsText: {
+    color: '#d9534f',
+    fontSize: 13,
+    fontWeight: '600',
+    textDecorationLine: 'underline',
+  },
 });
